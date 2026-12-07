@@ -3,12 +3,13 @@ import os
 import sys
 import urllib.request
 
-from ai.ollama_client import (
-    PROVIDER_NAME,
+from ai.ollama_client import PROVIDER_NAME
+from ai.provider_client import (
     extract_content,
     preload_model,
     send_request,
 )
+from api.webapp import create_app
 from chat_history import create_chat_file
 from components.chat_service import run_turn
 from config_loader import load_config
@@ -22,7 +23,6 @@ from telemetry import (
     trace_operation,
     trace_provider_preload,
 )
-from ui.webapp import create_app
 
 logger = logging.getLogger("main")
 __all__ = [
@@ -37,7 +37,7 @@ __all__ = [
 
 
 def main() -> None:
-    """Load configuration, preload the model, and serve the web UI.
+    """Load configuration, preload the model, and serve the operator API.
 
     Args:
         None. Reads config.json and KIO1 environment overrides at startup.
@@ -58,7 +58,7 @@ def main() -> None:
         init_telemetry(config.telemetry, llm=config.model)
 
         startup_attributes = {
-            "gen_ai.provider.name": PROVIDER_NAME,
+            "gen_ai.provider.name": config.provider,
             "gen_ai.request.model": config.model,
             "gen_ai.conversation.id": session_id,
         }
@@ -66,9 +66,12 @@ def main() -> None:
         with trace_operation("kio1.startup", startup_attributes):
             system_prompt = load_prompt(config.prompt_path)
 
-            print(f"Loading Ollama model {config.model}...")
+            provider_label = (
+                "Ollama" if config.provider == "ollama" else config.provider
+            )
+            print(f"Loading {provider_label} model {config.model}...")
             with trace_provider_preload(
-                provider=PROVIDER_NAME,
+                provider=config.provider,
                 model=config.model,
             ):
                 preload_model(config)
@@ -77,7 +80,7 @@ def main() -> None:
                 config.chat_directory, system_prompt, session_id
             )
             record_session_started(
-                provider=PROVIDER_NAME,
+                provider=config.provider,
                 model=config.model,
             )
 
@@ -100,7 +103,7 @@ def main() -> None:
     host = os.environ.get("KIO1_WEB_HOST", "127.0.0.1")
     port = int(os.environ.get("KIO1_WEB_PORT", "5000"))
 
-    print(f"KIO1 Orchestrator web UI: http://{host}:{port}")
+    print(f"KIO1 Orchestrator API: http://{host}:{port}")
 
     session_success = False
     with measure_duration() as session_elapsed:
@@ -114,7 +117,7 @@ def main() -> None:
             session_success = True
         finally:
             record_session_completed(
-                provider=PROVIDER_NAME, model=config.model, success=session_success
+                provider=config.provider, model=config.model, success=session_success
             )
             logger.info("Session ended: duration_ms=%d", session_elapsed())
             shutdown_telemetry()
