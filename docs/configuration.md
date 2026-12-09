@@ -181,4 +181,3 @@ Create a new file under `prompts/` and update `prompt_path` in `config.json`:
 ```
 
 The prompt file is plain text. It is sent as the `system` role message to the model on every request.
-

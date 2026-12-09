@@ -41,6 +41,47 @@ make ollama-check
 
 This is a diagnostic, not a required startup command. For a different Ollama endpoint, pass `OLLAMA_URL` to both the check and launch commands, for example `make run OLLAMA_URL=http://ollama:11434` when that container exists on the shared network.
 
+### Separate Ollama Container
+
+To run a dedicated Ollama alongside existing installations, create it on the shared Docker network without publishing a host port:
+
+```bash
+make docker-network
+docker run -d --name kio1-ollama \
+  --network kio1-network \
+  --restart unless-stopped \
+  -v kio1-ollama-models:/root/.ollama \
+  ollama/ollama
+```
+
+```bash
+docker exec kio1-ollama ollama pull ministral-3:8b
+docker exec kio1-ollama ollama list
+```
+
+The model is downloaded separately after the container starts, not during `make server-build`. The named volume persists models across container recreation and uses the Docker daemon's storage filesystem. Check `docker info --format '{{.DockerRootDir}}'` and its filesystem if models need to reside on `/data`. The example uses CPU; GPU access requires additional Docker and host configuration. If using a custom `KIO1_NETWORK`, use that same network in both commands.
+
+In the local `config.json`, select the matching model and endpoint while retaining the other settings:
+
+```json
+"provider": "ollama",
+"model": "ministral-3:8b",
+"endpoint": "http://kio1-ollama:11434"
+```
+
+The Makefile overrides the configured endpoint, so pass `OLLAMA_URL` when launching or checking connectivity. Build KIO1, remove its previous container if one exists, and start it:
+
+```bash
+make server-build
+make ollama-check OLLAMA_URL=http://kio1-ollama:11434
+# If a previous kio1 container exists:
+make down
+make server-run OLLAMA_URL=http://kio1-ollama:11434
+make logs
+```
+
+`make down` removes the KIO1 container, not its image or host-mounted data. KIO1 preloads the model before its API starts. The Ollama container has a separate name and model volume, but still shares the host's compute resources with other workloads.
+
 ### Local Python Development
 
 ```bash
